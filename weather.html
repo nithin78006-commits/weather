@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weather Forecast</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 640px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      background: #f4f6f9;
+      color: #1e293b;
+    }
+    .controls {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+    input, button {
+      padding: 0.6rem 0.9rem;
+      font-size: 1rem;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+    }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 1.25rem;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      margin-bottom: 1.25rem;
+    }
+    .forecast-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 0.75rem;
+    }
+    .day-card {
+      background: #fff;
+      border-radius: 8px;
+      padding: 0.9rem;
+      text-align: center;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+    }
+    .day-card .date {
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+    .error {
+      color: #dc2626;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <h1>Weather Forecast</h1>
+
+  <!-- 1. HTML Page Structure -->
+  <div class="controls">
+    <input id="city-input" type="text" value="Erode" placeholder="Enter city name" />
+    <button id="load-btn" type="button">Get Forecast</button>
+  </div>
+
+  <p id="status"></p>
+
+  <section id="current-weather" class="card" hidden>
+    <h2 id="location-heading"></h2>
+    <p id="current-temp"></p>
+    <p id="current-details"></p>
+  </section>
+
+  <section id="daily-forecast" class="forecast-grid"></section>
+
+  <script>
+    // 2. DOM References
+    const cityInput = document.getElementById("city-input");
+    const loadBtn = document.getElementById("load-btn");
+    const statusEl = document.getElementById("status");
+    const currentSection = document.getElementById("current-weather");
+    const locationHeading = document.getElementById("location-heading");
+    const currentTemp = document.getElementById("current-temp");
+    const currentDetails = document.getElementById("current-details");
+    const dailyForecastEl = document.getElementById("daily-forecast");
+
+    // Map WMO weather codes to readable text
+    const weatherCodes = {
+      0: "Clear sky",
+      1: "Mainly clear",
+      2: "Partly cloudy",
+      3: "Overcast",
+      45: "Fog",
+      48: "Rime fog",
+      51: "Light drizzle",
+      61: "Slight rain",
+      63: "Moderate rain",
+      65: "Heavy rain",
+      80: "Rain showers",
+      95: "Thunderstorm"
+    };
+
+    // Step A: Convert city name to latitude & longitude
+    async function getCoordinates(city) {
+      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`;
+      const res = await fetch(geoUrl);
+      if (!res.ok) throw new Error("Failed to look up location.");
+
+      const data = await res.json();
+      if (!data.results || data.results.length === 0) {
+        throw new Error(`No location found for "${city}".`);
+      }
+
+      const place = data.results[0];
+      return {
+        name: `${place.name}, ${place.country}`,
+        latitude: place.latitude,
+        longitude: place.longitude
+      };
+    }
+
+    // Step B: Retrieve JSON forecast data from Open-Meteo
+    async function fetchWeather(lat, lon) {
+      const url =
+        `https://api.open-meteo.com/v1/forecast` +
+        `?latitude=${lat}&longitude=${lon}` +
+        `&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min` +
+        `&timezone=auto`;
+
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Failed to fetch weather data.");
+      return res.json();
+    }
+
+    // Step C: DOM Manipulation to render current weather and daily cards
+    function renderWeather(locationLabel, json) {
+      const current = json.current;
+      const conditionText = weatherCodes[current.weather_code] || `Code ${current.weather_code}`;
+
+      locationHeading.textContent = locationLabel;
+      currentTemp.textContent = `${current.temperature_2m}°C — ${conditionText}`;
+      currentDetails.textContent =
+        `Humidity: ${current.relative_humidity_2m}% | Wind: ${current.wind_speed_10m} km/h`;
+      currentSection.hidden = false;
+
+      // Clear previous daily forecast cards before injecting new ones
+      dailyForecastEl.replaceChildren();
+
+      const { time, temperature_2m_max, temperature_2m_min, weather_code } = json.daily;
+
+      time.forEach((isoDate, index) => {
+        const card = document.createElement("article");
+        card.className = "day-card";
+
+        // Format date string (e.g., "Fri, Dec 18")
+        const formattedDate = new Date(`${isoDate}T00:00:00`).toLocaleDateString(undefined, {
+          weekday: "short",
+          month: "short",
+          day: "numeric"
+        });
+
+        const dateEl = document.createElement("div");
+        dateEl.className = "date";
+        dateEl.textContent = formattedDate;
+
+        const descEl = document.createElement("div");
+        descEl.textContent = weatherCodes[weather_code[index]] || `Code ${weather_code[index]}`;
+
+        const tempEl = document.createElement("div");
+        tempEl.textContent = `High ${temperature_2m_max[index]}° / Low ${temperature_2m_min[index]}°`;
+
+        card.append(dateEl, descEl, tempEl);
+        dailyForecastEl.appendChild(card);
+      });
+    }
+
+    async function updateForecast() {
+      const city = cityInput.value.trim();
+      if (!city) {
+        statusEl.textContent = "Please enter a city name.";
+        statusEl.className = "error";
+        return;
+      }
+
+      statusEl.textContent = "Loading forecast...";
+      statusEl.className = "";
+      currentSection.hidden = true;
+      dailyForecastEl.replaceChildren();
+
+      try {
+        const coords = await getCoordinates(city);
+        const weatherJson = await fetchWeather(coords.latitude, coords.longitude);
+        renderWeather(coords.name, weatherJson);
+        statusEl.textContent = "";
+      } catch (err) {
+        statusEl.textContent = err.message;
+        statusEl.className = "error";
+      }
+    }
+
+    loadBtn.addEventListener("click", updateForecast);
+    cityInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") updateForecast();
+    });
+
+    // Load initial forecast on page load
+    updateForecast();
+  </script>
+</body>
+</html>
